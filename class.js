@@ -169,12 +169,18 @@ $('people').innerHTML=list.map(a=>{
 let picture=''
 if(a.blob?.type.startsWith('image/')&&mode!=='list'){let u=URL.createObjectURL(a.blob);urls.push(u);picture='<img alt="Работа" loading="lazy" src="'+u+'">'}
 return `<article class="person"><div class="row"><strong>${esc(a.name)}</strong><small class="${connections.has(a.id)?'live':'muted'}">${connections.has(a.id)?'● В сети':'○ Не в сети'}</small></div><p>${byGroup(a.group)} · ${new Date(a.date||a.joined).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</p>${picture}
-${a.blob?'<p>'+esc(a.title)+' · '+a.ext.toUpperCase()+'</p><div class="row"><button class="go" onclick="preview(\''+a.id+'\')">Смотреть</button>'+(mode!=='show'?'<button onclick="rate(\''+a.id+'\')">★ '+(a.score||'Оценить')+'</button>':'')+'</div>':'<p>Работа пока не сдана</p>'}</article>`
+${a.blob?'<p>'+esc(a.title)+' · '+a.ext.toUpperCase()+'</p><div class="row"><button class="go" onclick="preview(\''+a.id+'\')">Смотреть</button>'+(mode!=='show'?'<button onclick="rate(\''+a.id+'\')">★ '+(a.score?a.score+' из 10':'Оценить')+'</button>':'')+'</div>':'<p>Работа пока не сдана</p>'}</article>`
 }).join('')||'<div class="panel">Здесь пока пусто. Проверь фильтры или дождись ребят.</div>'
 }
 function record(key){return archive.find(a=>a.id===key)}
-function rate(key){let a=record(key);popup('Оценка · '+esc(a.name),'<p>Видна только в кабинете преподавателя.</p><br>'+[1,2,3,4,5].map(n=>'<button class="'+(a.score===n?'go':'')+'" onclick="saveScore(\''+key+'\','+n+')">'+n+'</button>').join(' '))}
-async function saveScore(key,n){let a=record(key);await tx(s=>s.put({...a,score:n}));a.score=n;modal.close();renderList()}
+function rate(key){let a=record(key);popup('Оценка · '+esc(a.name),'<p>Выбери оценку от 1 до 10. Её видит только преподаватель.</p><div class="marks">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button class="'+(a.score===n?'go':'')+'" onclick="saveScore(\''+key+'\','+n+')">'+n+'</button>').join('')+'</div>')}
+async function saveScore(key,n){
+ if(!Number.isInteger(n)||n<1||n>10)return
+ let a=record(key),buttons=modal.querySelectorAll('.marks button')
+ buttons.forEach(b=>b.disabled=true)
+ try{await tx(s=>s.put({...a,score:n}));a.score=n;if(modal.contains(buttons[0]))modal.close();renderList()}
+ catch{buttons.forEach(b=>b.disabled=false);if(modal.contains(buttons[0]))modal.querySelector('p').textContent='Не удалось сохранить оценку. Проверь свободное место в браузере.'}
+}
 function downloadWork(key){let a=record(key),link=document.createElement('a');link.href=URL.createObjectURL(a.blob);link.download='G'+a.group+'-'+a.name.replace(/[^а-яА-ЯёЁa-zA-Z0-9_-]/g,'_')+'-'+a.date+'.'+a.ext;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
 async function preview(key){
 let a=record(key);modal.className='preview'
