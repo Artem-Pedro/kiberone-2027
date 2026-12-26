@@ -1,6 +1,6 @@
 'use strict'
 const bar=$('bar'),esc=s=>String(s).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';'),rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join(''),byGroup=n=>'Группа '+n
-let teacher=false,me=null,peer,wire,room='',filter=0,mode='list',only=false,query='',state='',db,archive=[],students=new Map(),connections=new Map(),current='',joining=false,wait,previewUrl
+let offline=false,teacher=false,me=null,peer,wire,room='',filter=0,mode='list',only=false,query='',state='',db,archive=[],students=new Map(),connections=new Map(),current='',joining=false,wait,previewUrl
 const prefix='kiber27-',localMode=location.protocol==='http:'&&location.port==='8727'
 const options=localMode?{host:location.hostname,port:8727,path:'/signal',secure:false,config:{iceServers:[]}}:{host:'0.peerjs.com',port:443,secure:true,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
 function startView(){if(teacher)dashboard();else if(me&&!joining)home();else login()}
@@ -11,8 +11,14 @@ view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс<
 <form onsubmit="join(event)"><label>Имя или ник<input required maxlength="24" id="nickname" autocomplete="off" placeholder="Например, Саша"></label>
 <label>Твоя группа<select required id="number"><option value="">Выбери группу</option>${[1,2,3,4].map(n=>'<option value="'+n+'">'+byGroup(n)+'</option>').join('')}</select></label>
 <label>Код класса<input required id="key" autocomplete="off" maxlength="24" placeholder="XXXX XXXX XXXX" style="text-transform:uppercase"></label><button class="go" id="enter">Войти →</button></form>
-<div id="linkstate" role="status" class="warn"></div><p style="font-size:15px">Имя, номер группы и работу получит преподаватель. Работу могут показать классу. Не добавляй личные данные и фотографии людей.</p></div>`,true)
+<div id="linkstate" role="status" class="warn"></div><p style="font-size:15px">Имя, номер группы и работу получит преподаватель. Работу могут показать классу. Не добавляй личные данные и фотографии людей.</p><details><summary>Если связь не работает</summary><p>Заполни имя и группу. Без связи преподаватель не увидит тебя в списке. Передай ему файл на флешке.</p><button onclick="offlineStart()">Открыть задания без связи</button></details></div>`,true)
 $('key').value=location.hash.slice(1).replace(/[^A-Za-z0-9]/g,'').slice(0,12)
+}
+function offlineStart(){
+if(joining)return showState('Дождись завершения подключения.')
+let name=$('nickname').value.trim(),group=+$('number').value
+if(!name||!group)return showState('Укажи имя и выбери группу.')
+offline=true;me={name,group};toolbar();$('connected').textContent='Без связи';home()
 }
 function showState(s){state=s;if($('linkstate'))$('linkstate').textContent=s}
 function toolbar(){
@@ -56,14 +62,15 @@ if(d.type==='saved'||d.type==='error'){clearTimeout(wait);if(d.type==='saved'){m
 })
 }
 function profile(){
+if(offline){popup('Передача без сети','<p>Сохрани проект как HTML, SB3, PNG или JPG. Передай файл преподавателю на флешке. Назови ему свой ник и номер группы.</p>');return}
 view(`<button class="back" onclick="home()">← К заданиям</button><h2>${esc(me.name)} · ${byGroup(me.group)}</h2>
 <div class="panel"><h3>Моя работа</h3><p>У преподавателя: <b id="saved">${esc(me.work||'Пока ничего')}</b></p>
 <p>Отправь один файл до 5 МБ. Для сайта собери всё в один HTML. Для Scratch выбери SB3. Можно отправить скриншот PNG или JPG. Новая версия заменит предыдущую.</p>
-<form onsubmit="upload(event)"><label>Название<input required maxlength="60" id="project" placeholder="Название проекта"></label><label>Файл<input required id="file" type="file" accept=".html,.htm,.sb3,.png,.jpg,.jpeg"></label><button class="go" id="upload">Отправить</button></form><div class="live" id="linkstate" role="status"></div></div>`)
+<form onsubmit="submitProject(event)"><label>Название<input required maxlength="60" id="project" placeholder="Название проекта"></label><label>Файл<input required id="file" type="file" accept=".html,.htm,.sb3,.png,.jpg,.jpeg"></label><button class="go" id="upload">Отправить</button></form><div class="live" id="linkstate" role="status"></div></div>`)
 }
 function valid(ext,b){if(!(b instanceof Uint8Array)||!b.length||b.length>5242880)return false
 return ['html','htm'].includes(ext)||(['jpg','jpeg'].includes(ext)&&b[0]===255&&b[1]===216)||(ext==='png'&&b[0]===137&&b[1]===80)||(ext==='sb3'&&b[0]===80&&b[1]===75)}
-async function upload(e){
+async function submitProject(e){
 e.preventDefault();let f=$('file').files[0],title=$('project').value.trim(),ext=f.name.split('.').pop().toLowerCase()
 if(!title||!f.size||f.size>5242880)return showState('Проверь название и размер файла (до 5 МБ).')
 let bytes=new Uint8Array(await f.arrayBuffer())
@@ -113,7 +120,7 @@ catch{error('Не удалось сохранить. Попроси препод
 }
 
 function dashboard(){
-view(`<div class="row"><h2>Мой класс</h2><button onclick="invite()">Ссылка для учеников</button><span class="code">${room.match(/.{4}/g).join(' ')}</span></div>
+view(`<div class="row"><h2>Мой класс</h2><button onclick="localWork()">Добавить с флешки</button><button onclick="invite()">Ссылка для учеников</button><span class="code">${room.match(/.{4}/g).join(' ')}</span></div>
 <div class="live" id="linkstate" role="status">${esc(state)}</div>
 <div class="row filter">${[['list','Участники'],['show','Выставка'],['archive','Архив работ']].map(([key,title])=>'<button class="'+(mode===key?'active':'')+'" onclick="mode=\''+key+'\';only=false;dashboard()">'+title+'</button>').join('')}</div>
 <div class="row filter">${[0,1,2,3,4].map(n=>'<button class="'+(filter===n?'go':'')+'" onclick="filter='+n+';dashboard()">'+(n?byGroup(n):'Все группы')+'</button>').join('')}
@@ -156,4 +163,16 @@ if(location.pathname.endsWith('index.html')&&location.protocol==='file:'){home()
 login()
 let saved=JSON.parse(sessionStorage.getItem('k27')||'null')
 if(saved&&(!location.hash||location.hash.slice(1)===saved.code)){$('nickname').value=saved.name;$('number').value=saved.group;$('key').value=saved.code}
+}
+
+function localWork(){
+popup('Добавить с флешки','<form onsubmit="importWork(event)"><label>Автор<input id="author" required maxlength="24"></label><label>Группа<select required id="localgroup"><option value="">Выбери</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label><label>Файл до 5 МБ<input type="file" id="localfile" required accept=".png,.jpg,.jpeg,.html,.htm,.sb3"></label><button class="go">Добавить</button></form><p id="localerr"></p>')
+}
+async function importWork(e){
+e.preventDefault()
+let f=$('localfile').files[0],name=$('author').value.trim(),group=+$('localgroup').value,ext=f.name.split('.').pop().toLowerCase()
+if(!name||f.size>5242880||!valid(ext,new Uint8Array(await f.arrayBuffer()))){$('localerr').textContent='Проверь имя и файл (HTML, SB3, PNG, JPG до 5 МБ).';return}
+let row={id:room+'-'+rand(),name,group,room,joined:Date.now(),date:Date.now(),title:f.name.slice(0,60),ext,blob:f.slice(0,f.size,ext==='png'?'image/png':['jpg','jpeg'].includes(ext)?'image/jpeg':'application/octet-stream'),score:0}
+try{await tx(s=>s.put(row))}catch{$('localerr').textContent='Ошибка сохранения в браузере.';return}
+archive.push(row);students.set(row.id,row);modal.close();only=false;query='';filter=0;mode='show';dashboard()
 }
