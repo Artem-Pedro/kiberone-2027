@@ -1,0 +1,11 @@
+{
+  "name": "kiberone-2027",
+  "private": true,
+  "scripts": {
+    "start": "node server.cjs"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "peer": "1.0.2"
+  }
+}
