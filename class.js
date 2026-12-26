@@ -3,10 +3,10 @@ const bar=$('bar'),esc=s=>String(s).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+'
 let teacher=false,me=null,peer,wire,room='',filter=0,mode='list',only=false,query='',state='',db,archive=[],students=new Map(),connections=new Map(),current='',joining=false,wait,previewUrl
 const prefix='kiber27-',localMode=location.protocol==='http:'&&location.port==='8727'
 const options=localMode?{host:location.hostname,port:8727,path:'/signal',secure:false,config:{iceServers:[]}}:{host:'0.peerjs.com',port:443,secure:true,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
-function startView(){if(teacher)dashboard();else if(me)home();else login()}
+function startView(){if(teacher)dashboard();else if(me&&!joining)home();else login()}
 function login(){
 bar.hidden=true;$('roulette').hidden=true
-view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс</h2><button onclick="host()">Я преподаватель →</button></div>
+view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс</h2><button onclick="openClass()">Я преподаватель →</button></div>
 <p>Укажи имя или ник без фамилии. Код покажет преподаватель.</p>
 <form onsubmit="join(event)"><label>Имя или ник<input required maxlength="24" id="nickname" autocomplete="off" placeholder="Например, Саша"></label>
 <label>Твоя группа<select required id="number"><option value="">Выбери группу</option>${[1,2,3,4].map(n=>'<option value="'+n+'">'+byGroup(n)+'</option>').join('')}</select></label>
@@ -14,7 +14,7 @@ view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс<
 <div id="linkstate" role="status" class="warn"></div><p style="font-size:15px">Имя, номер группы и работу получит преподаватель. Работу могут показать классу. Не добавляй личные данные и фотографии людей.</p></div>`,true)
 $('key').value=location.hash.slice(1).replace(/[^A-Za-z0-9]/g,'').slice(0,12)
 }
-function status(s){state=s;if($('linkstate'))$('linkstate').textContent=s}
+function showState(s){state=s;if($('linkstate'))$('linkstate').textContent=s}
 function toolbar(){
 bar.hidden=false;$('roulette').hidden=false
 bar.innerHTML=teacher?'<b>Кабинет преподавателя</b><button onclick="dashboard()">Мой класс</button><button onclick="home()">Задания</button><button onclick="leave()">Завершить</button>':
@@ -25,7 +25,7 @@ if(peer)peer.destroy();sessionStorage.removeItem('k27');location.replace(locatio
 function join(e){
 e.preventDefault();if(joining)return
 let name=$('nickname').value.trim(),group=+$('number').value,code=$('key').value.replace(/[\s-]/g,'').toUpperCase()
-if(!name||!group||!/^[A-Z2-9]{12}$/.test(code))return status('Проверь имя, номер группы и 12 символов кода латиницей.')
+if(!name||!group||!/^[A-Z2-9]{12}$/.test(code))return showState('Проверь имя, номер группы и 12 символов кода латиницей.')
 let old=JSON.parse(sessionStorage.getItem('k27')||'null')
 me={name,group,code,token:old&&old.name===name&&old.group===group&&old.code===code?old.token:rand()+rand()};connect()
 }
@@ -33,13 +33,13 @@ function connect(){
 if(joining)return
 joining=true;let previous=peer;peer=null;previous?.destroy()
 if($('enter'))$('enter').disabled=true
-status('Подключаемся…')
+showState('Подключаемся…')
 let p=peer=new Peer(prefix+'student-'+rand(),options)
 function fail(reason){
 if(peer!==p)return
 clearTimeout(wait);joining=false;peer=null;p.destroy()
-if($('enter')){$('enter').disabled=false;me=null;status(reason)}
-else {if($('connected'))$('connected').innerHTML='<button onclick="connect()">Нет связи · Подключиться</button>';status(reason);if($('upload'))$('upload').disabled=false}
+if($('enter')){$('enter').disabled=false;me=null;showState(reason)}
+else {if($('connected'))$('connected').innerHTML='<button onclick="connect()">Нет связи · Подключиться</button>';showState(reason);if($('upload'))$('upload').disabled=false}
 }
 wait=setTimeout(()=>fail('Нет ответа. Проверь код и подключение преподавателя.'),18000)
 p.on('error',()=>fail('Не удалось подключиться. Проверь код, интернет и открыта ли комната.'))
@@ -50,8 +50,8 @@ wire.on('close',()=>fail('Связь прервалась. Подключись 
 wire.on('data',d=>{
 if(peer!==p)return
 if(d.type==='reject')return fail(d.msg)
-if(d.type==='welcome'){clearTimeout(wait);joining=false;me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me));let first=!!$('enter');toolbar();if(first)home();else status('Соединение восстановлено.')}
-if(d.type==='saved'||d.type==='error'){clearTimeout(wait);if(d.type==='saved'){me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me))}status(d.msg);if($('upload'))$('upload').disabled=false;if($('saved'))$('saved').textContent=me.work||'Пока ничего'}
+if(d.type==='welcome'){clearTimeout(wait);joining=false;me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me));let first=!!$('enter');toolbar();if(first)home();else showState('Соединение восстановлено.')}
+if(d.type==='saved'||d.type==='error'){clearTimeout(wait);if(d.type==='saved'){me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me))}showState(d.msg);if($('upload'))$('upload').disabled=false;if($('saved'))$('saved').textContent=me.work||'Пока ничего'}
 })
 })
 }
@@ -65,25 +65,25 @@ function valid(ext,b){if(!(b instanceof Uint8Array)||!b.length||b.length>5242880
 return ['html','htm'].includes(ext)||(['jpg','jpeg'].includes(ext)&&b[0]===255&&b[1]===216)||(ext==='png'&&b[0]===137&&b[1]===80)||(ext==='sb3'&&b[0]===80&&b[1]===75)}
 async function upload(e){
 e.preventDefault();let f=$('file').files[0],title=$('project').value.trim(),ext=f.name.split('.').pop().toLowerCase()
-if(!title||!f.size||f.size>5242880)return status('Проверь название и размер файла (до 5 МБ).')
+if(!title||!f.size||f.size>5242880)return showState('Проверь название и размер файла (до 5 МБ).')
 let bytes=new Uint8Array(await f.arrayBuffer())
-if(!valid(ext,bytes))return status('Нужен HTML, PNG, JPG или SB3.')
-if(!wire?.open||joining)return status('Восстанови связь с преподавателем вверху страницы.')
-$('upload').disabled=true;status('Отправляем… Дождись подтверждения.')
+if(!valid(ext,bytes))return showState('Нужен HTML, PNG, JPG или SB3.')
+if(!wire?.open||joining)return showState('Восстанови связь с преподавателем вверху страницы.')
+$('upload').disabled=true;showState('Отправляем… Дождись подтверждения.')
 wire.send({type:'work',title,ext,data:bytes.buffer})
-clearTimeout(wait);wait=setTimeout(()=>{status('Подтверждения пока нет. Уточни у преподавателя, дошла ли работа.');if($('upload'))$('upload').disabled=false},60000)
+clearTimeout(wait);wait=setTimeout(()=>{showState('Подтверждения пока нет. Уточни у преподавателя, дошла ли работа.');if($('upload'))$('upload').disabled=false},60000)
 }
 function openDB(){return new Promise((ok,no)=>{const a=indexedDB.open('lesson-k27',1);a.onupgradeneeded=()=>a.result.createObjectStore('records',{keyPath:'id'});a.onerror=()=>no(a.error);a.onsuccess=()=>{db=a.result;ok()}})}
 function tx(operation){return new Promise((ok,no)=>{let t=db.transaction('records','readwrite'),a=operation(t.objectStore('records'));t.oncomplete=()=>ok(a.result);t.onabort=()=>no(t.error)})}
-async function host(){
-if(teacher)return
-teacher=true;room=rand();current=room;toolbar();status('Открываю комнату…');dashboard()
-try{await openDB();archive=await tx(s=>s.getAll());dashboard()}catch{status('Хранилище недоступно. Разреши хранение данных и перезагрузи страницу.');return}
+async function openClass(){
+if(teacher||joining)return
+teacher=true;room=rand();current=room;toolbar();showState('Открываю комнату…');dashboard()
+try{await openDB();archive=await tx(s=>s.getAll());dashboard()}catch{showState('Хранилище недоступно. Разреши хранение данных и перезагрузи страницу.');return}
 let p=peer=new Peer(prefix+room,options)
-p.on('open',()=>{status('Приём работ открыт. Оставь эту вкладку открытой.');dashboard()})
+p.on('open',()=>{showState('Приём работ открыт. Оставь эту вкладку открытой.');dashboard()})
 p.on('connection',accept)
-p.on('disconnected',()=>{status('Сервер связи недоступен. Пробуем подключиться снова.');setTimeout(()=>{if(!p.destroyed&&p.disconnected)p.reconnect()},4000)})
-p.on('error',()=>status('Ошибка связи. Проверь интернет или запусти локальную версию. Архив доступен ниже.'))
+p.on('disconnected',()=>{showState('Сервер связи недоступен. Пробуем подключиться снова.');setTimeout(()=>{if(!p.destroyed&&p.disconnected)p.reconnect()},4000)})
+p.on('error',()=>showState('Ошибка связи. Проверь интернет или запусти локальную версию. Архив доступен ниже.'))
 }
 function accept(c){
 let row,busy=false
