@@ -1,0 +1,7 @@
+const express=require("express"),app=express(),{ExpressPeerServer}=require("peer")
+const server=app.listen(8727)
+app.use("/signal",ExpressPeerServer(server,{path:"/"}))
+for(const file of ["index.html","peerjs.min.js","class.js"])app.get("/"+file,(req,res)=>res.sendFile(__dirname+"/"+file))
+app.get("/",(req,res)=>res.sendFile(__dirname+"/index.html"))
+console.log("Teacher: http://localhost:8727")
+for(const list of Object.values(require("os").networkInterfaces()))for(const ip of list)if(ip.family==="IPv4"&&!ip.internal)console.log("Class: http://"+ip.address+":8727")
