@@ -1,0 +1,159 @@
+'use strict'
+const bar=$('bar'),esc=s=>String(s).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';'),rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join(''),byGroup=n=>'Группа '+n
+let teacher=false,me=null,peer,wire,room='',filter=0,mode='list',only=false,query='',state='',db,archive=[],students=new Map(),connections=new Map(),current='',joining=false,wait,previewUrl
+const prefix='kiber27-',localMode=location.protocol==='http:'&&location.port==='8727'
+const options=localMode?{host:location.hostname,port:8727,path:'/signal',secure:false,config:{iceServers:[]}}:{host:'0.peerjs.com',port:443,secure:true,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
+function startView(){if(teacher)dashboard();else if(me)home();else login()}
+function login(){
+bar.hidden=true;$('roulette').hidden=true
+view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс</h2><button onclick="host()">Я преподаватель →</button></div>
+<p>Укажи имя или ник без фамилии. Код покажет преподаватель.</p>
+<form onsubmit="join(event)"><label>Имя или ник<input required maxlength="24" id="nickname" autocomplete="off" placeholder="Например, Саша"></label>
+<label>Твоя группа<select required id="number"><option value="">Выбери группу</option>${[1,2,3,4].map(n=>'<option value="'+n+'">'+byGroup(n)+'</option>').join('')}</select></label>
+<label>Код класса<input required id="key" autocomplete="off" maxlength="24" placeholder="XXXX XXXX XXXX" style="text-transform:uppercase"></label><button class="go" id="enter">Войти →</button></form>
+<div id="linkstate" role="status" class="warn"></div><p style="font-size:15px">Имя, номер группы и работу получит преподаватель. Работу могут показать классу. Не добавляй личные данные и фотографии людей.</p></div>`,true)
+$('key').value=location.hash.slice(1).replace(/[^A-Za-z0-9]/g,'').slice(0,12)
+}
+function status(s){state=s;if($('linkstate'))$('linkstate').textContent=s}
+function toolbar(){
+bar.hidden=false;$('roulette').hidden=false
+bar.innerHTML=teacher?'<b>Кабинет преподавателя</b><button onclick="dashboard()">Мой класс</button><button onclick="home()">Задания</button><button onclick="leave()">Завершить</button>':
+'<b>'+esc(me.name)+' · '+byGroup(me.group)+' <span id="connected" class="live">● В классе</span></b><button onclick="home()">Задания</button><button class="go" onclick="profile()">Моя работа ↑</button><button onclick="leave()">Выйти</button>'
+}
+function leave(){if(teacher&&!confirm('Завершить приём работ? Сохранённые проекты останутся в этом браузере.'))return
+if(peer)peer.destroy();sessionStorage.removeItem('k27');location.replace(location.href.split('#')[0]);location.reload()}
+function join(e){
+e.preventDefault();if(joining)return
+let name=$('nickname').value.trim(),group=+$('number').value,code=$('key').value.replace(/[\s-]/g,'').toUpperCase()
+if(!name||!group||!/^[A-Z2-9]{12}$/.test(code))return status('Проверь имя, номер группы и 12 символов кода латиницей.')
+let old=JSON.parse(sessionStorage.getItem('k27')||'null')
+me={name,group,code,token:old&&old.name===name&&old.group===group&&old.code===code?old.token:rand()+rand()};connect()
+}
+function connect(){
+if(joining)return
+joining=true;let previous=peer;peer=null;previous?.destroy()
+if($('enter'))$('enter').disabled=true
+status('Подключаемся…')
+let p=peer=new Peer(prefix+'student-'+rand(),options)
+function fail(reason){
+if(peer!==p)return
+clearTimeout(wait);joining=false;peer=null;p.destroy()
+if($('enter')){$('enter').disabled=false;me=null;status(reason)}
+else {if($('connected'))$('connected').innerHTML='<button onclick="connect()">Нет связи · Подключиться</button>';status(reason);if($('upload'))$('upload').disabled=false}
+}
+wait=setTimeout(()=>fail('Нет ответа. Проверь код и подключение преподавателя.'),18000)
+p.on('error',()=>fail('Не удалось подключиться. Проверь код, интернет и открыта ли комната.'))
+p.on('open',()=>{
+wire=p.connect(prefix+me.code,{reliable:true})
+wire.on('open',()=>wire.send({type:'hello',...me}))
+wire.on('close',()=>fail('Связь прервалась. Подключись снова.'))
+wire.on('data',d=>{
+if(peer!==p)return
+if(d.type==='reject')return fail(d.msg)
+if(d.type==='welcome'){clearTimeout(wait);joining=false;me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me));let first=!!$('enter');toolbar();if(first)home();else status('Соединение восстановлено.')}
+if(d.type==='saved'||d.type==='error'){clearTimeout(wait);if(d.type==='saved'){me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me))}status(d.msg);if($('upload'))$('upload').disabled=false;if($('saved'))$('saved').textContent=me.work||'Пока ничего'}
+})
+})
+}
+function profile(){
+view(`<button class="back" onclick="home()">← К заданиям</button><h2>${esc(me.name)} · ${byGroup(me.group)}</h2>
+<div class="panel"><h3>Моя работа</h3><p>У преподавателя: <b id="saved">${esc(me.work||'Пока ничего')}</b></p>
+<p>Отправь один файл до 5 МБ. Для сайта собери всё в один HTML. Для Scratch выбери SB3. Можно отправить скриншот PNG или JPG. Новая версия заменит предыдущую.</p>
+<form onsubmit="upload(event)"><label>Название<input required maxlength="60" id="project" placeholder="Название проекта"></label><label>Файл<input required id="file" type="file" accept=".html,.htm,.sb3,.png,.jpg,.jpeg"></label><button class="go" id="upload">Отправить</button></form><div class="live" id="linkstate" role="status"></div></div>`)
+}
+function valid(ext,b){if(!(b instanceof Uint8Array)||!b.length||b.length>5242880)return false
+return ['html','htm'].includes(ext)||(['jpg','jpeg'].includes(ext)&&b[0]===255&&b[1]===216)||(ext==='png'&&b[0]===137&&b[1]===80)||(ext==='sb3'&&b[0]===80&&b[1]===75)}
+async function upload(e){
+e.preventDefault();let f=$('file').files[0],title=$('project').value.trim(),ext=f.name.split('.').pop().toLowerCase()
+if(!title||!f.size||f.size>5242880)return status('Проверь название и размер файла (до 5 МБ).')
+let bytes=new Uint8Array(await f.arrayBuffer())
+if(!valid(ext,bytes))return status('Нужен HTML, PNG, JPG или SB3.')
+if(!wire?.open||joining)return status('Восстанови связь с преподавателем вверху страницы.')
+$('upload').disabled=true;status('Отправляем… Дождись подтверждения.')
+wire.send({type:'work',title,ext,data:bytes.buffer})
+clearTimeout(wait);wait=setTimeout(()=>{status('Подтверждения пока нет. Уточни у преподавателя, дошла ли работа.');if($('upload'))$('upload').disabled=false},60000)
+}
+function openDB(){return new Promise((ok,no)=>{const a=indexedDB.open('lesson-k27',1);a.onupgradeneeded=()=>a.result.createObjectStore('records',{keyPath:'id'});a.onerror=()=>no(a.error);a.onsuccess=()=>{db=a.result;ok()}})}
+function tx(operation){return new Promise((ok,no)=>{let t=db.transaction('records','readwrite'),a=operation(t.objectStore('records'));t.oncomplete=()=>ok(a.result);t.onabort=()=>no(t.error)})}
+async function host(){
+if(teacher)return
+teacher=true;room=rand();current=room;toolbar();status('Открываю комнату…');dashboard()
+try{await openDB();archive=await tx(s=>s.getAll());dashboard()}catch{status('Хранилище недоступно. Разреши хранение данных и перезагрузи страницу.');return}
+let p=peer=new Peer(prefix+room,options)
+p.on('open',()=>{status('Приём работ открыт. Оставь эту вкладку открытой.');dashboard()})
+p.on('connection',accept)
+p.on('disconnected',()=>{status('Сервер связи недоступен. Пробуем подключиться снова.');setTimeout(()=>{if(!p.destroyed&&p.disconnected)p.reconnect()},4000)})
+p.on('error',()=>status('Ошибка связи. Проверь интернет или запусти локальную версию. Архив доступен ниже.'))
+}
+function accept(c){
+let row,busy=false
+let timeout=setTimeout(()=>{if(!row)c.close()},20000)
+c.on('close',()=>{clearTimeout(timeout);if(row&&connections.get(row.id)===c){connections.delete(row.id);renderList()}})
+c.on('error',()=>c.close())
+c.on('data',async d=>{
+if(!d||typeof d!=='object')return
+if(!row&&d.type==='hello'){
+if(d.code!==room||typeof d.name!=='string'||!d.name.trim()||d.name.length>24||![1,2,3,4].includes(d.group)||typeof d.token!=='string'||!/^[A-Z2-9]{24}$/.test(d.token))return c.close()
+let key=room+'-'+d.token,existing=students.get(key)
+if(!existing&&[...students.values()].some(a=>a.name.toLowerCase()===d.name.trim().toLowerCase()&&a.group===d.group))return c.send({type:'reject',msg:'Такое имя уже есть в группе. Добавь к имени цифру.'})
+row=existing||{id:key,name:d.name.trim(),group:d.group,room,joined:Date.now()}
+let old=connections.get(key);connections.set(key,c);if(old&&old!==c)old.close()
+students.set(key,row);c.send({type:'welcome',title:row.title});renderList();return
+}
+if(!row||connections.get(row.id)!==c||d.type!=='work'||busy)return
+const error=msg=>c.send({type:'error',msg})
+let bytes=d.data instanceof ArrayBuffer?new Uint8Array(d.data):d.data
+if(typeof d.title!=='string'||!d.title.trim()||d.title.length>60||!valid(d.ext,bytes))return error('Проверь формат и размер файла.')
+busy=true
+try{let updated={...row,title:d.title.trim(),ext:d.ext,blob:new Blob([bytes],{type:d.ext==='png'?'image/png':['jpg','jpeg'].includes(d.ext)?'image/jpeg':'application/octet-stream'}),date:Date.now(),score:0}
+await tx(s=>s.put(updated));Object.assign(row,updated);archive=archive.filter(a=>a.id!==row.id);archive.push(row);renderList()
+if(c.open)c.send({type:'saved',title:row.title,msg:'✓ Работа сохранена у преподавателя!'})}
+catch{error('Не удалось сохранить. Попроси преподавателя проверить свободное место.')}finally{busy=false}
+})
+}
+
+function dashboard(){
+view(`<div class="row"><h2>Мой класс</h2><button onclick="invite()">Ссылка для учеников</button><span class="code">${room.match(/.{4}/g).join(' ')}</span></div>
+<div class="live" id="linkstate" role="status">${esc(state)}</div>
+<div class="row filter">${[['list','Участники'],['show','Выставка'],['archive','Архив работ']].map(([key,title])=>'<button class="'+(mode===key?'active':'')+'" onclick="mode=\''+key+'\';only=false;dashboard()">'+title+'</button>').join('')}</div>
+<div class="row filter">${[0,1,2,3,4].map(n=>'<button class="'+(filter===n?'go':'')+'" onclick="filter='+n+';dashboard()">'+(n?byGroup(n):'Все группы')+'</button>').join('')}
+<input aria-label="Поиск по имени" placeholder="Поиск по имени" value="${esc(query)}" oninput="query=this.value;renderList()">
+${mode!=='archive'?'<label><input type="checkbox" '+(only?'checked':'')+' onchange="only=this.checked;renderList()"> В сети</label>':''}</div>
+<p id="counts"></p><div class="people" style="margin-top:15px" id="people"></div>
+<p style="margin-top:20px">Работы хранятся только в этом браузере на этом компьютере. Скачай нужные файлы до очистки данных. Новый вход преподавателя создаёт отдельную комнату.</p>`)
+renderList()
+}
+async function invite(){let url=location.href.split('#')[0]+'#'+room
+popup('Вход для учеников','<p>Покажи код или передай ссылку только своей группе.</p><div class="code">'+room.match(/.{4}/g).join(' ')+'</div><textarea id="promptBox" readonly></textarea><button id="copy" class="go" onclick="copyText()">Скопировать ссылку с кодом</button>');$('promptBox').value=url}
+let urls=[]
+function renderList(){
+if(!$('people'))return
+urls.forEach(x=>URL.revokeObjectURL(x));urls=[]
+let all=(mode==='archive'?archive:[...students.values()]).filter(a=>(!filter||a.group===filter)&&a.name.toLowerCase().includes(query.toLowerCase().trim()))
+let list=all.filter(a=>(!only||connections.has(a.id))&&(mode==='list'||a.blob)).sort((a,b)=>mode==='archive'?b.date-a.date:a.group-b.group||a.name.localeCompare(b.name,'ru'))
+$('counts').textContent=mode==='archive'?'Сохранено работ: '+list.length:'Участников: '+all.length+'   ·   В сети: '+all.filter(a=>connections.has(a.id)).length+'   ·   Работ: '+all.filter(a=>a.blob).length
+$('people').innerHTML=list.map(a=>{
+let picture=''
+if(a.blob?.type.startsWith('image/')&&mode!=='list'){let u=URL.createObjectURL(a.blob);urls.push(u);picture='<img alt="Работа" loading="lazy" src="'+u+'">'}
+return `<article class="person"><div class="row"><strong>${esc(a.name)}</strong><small class="${connections.has(a.id)?'live':'muted'}">${connections.has(a.id)?'● В сети':'○ Не в сети'}</small></div><p>${byGroup(a.group)} · ${new Date(a.date||a.joined).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</p>${picture}
+${a.blob?'<p>'+esc(a.title)+' · '+a.ext.toUpperCase()+'</p><div class="row"><button class="go" onclick="preview(\''+a.id+'\')">Смотреть</button>'+(mode!=='show'?'<button onclick="rate(\''+a.id+'\')">★ '+(a.score||'Оценить')+'</button>':'')+'</div>':'<p>Работа пока не сдана</p>'}</article>`
+}).join('')||'<div class="panel">Здесь пока пусто. Проверь фильтры или дождись ребят.</div>'
+}
+function record(key){return archive.find(a=>a.id===key)}
+function rate(key){let a=record(key);popup('Оценка · '+esc(a.name),'<p>Видна только в кабинете преподавателя.</p><br>'+[1,2,3,4,5].map(n=>'<button class="'+(a.score===n?'go':'')+'" onclick="saveScore(\''+key+'\','+n+')">'+n+'</button>').join(' '))}
+async function saveScore(key,n){let a=record(key);await tx(s=>s.put({...a,score:n}));a.score=n;modal.close();renderList()}
+function downloadWork(key){let a=record(key),link=document.createElement('a');link.href=URL.createObjectURL(a.blob);link.download='G'+a.group+'-'+a.name.replace(/[^а-яА-ЯёЁa-zA-Z0-9_-]/g,'_')+'-'+a.date+'.'+a.ext;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
+async function preview(key){
+let a=record(key);modal.className='preview'
+popup(esc(a.title)+' · '+esc(a.name)+' · '+byGroup(a.group),'<div id="showcase"></div><button style="margin-top:12px" onclick="downloadWork(\''+key+'\')">Скачать файл · '+a.ext.toUpperCase()+'</button>')
+let box=$('showcase')
+if(a.blob.type.startsWith('image/')){let img=new Image();img.src=URL.createObjectURL(a.blob);img.onload=()=>URL.revokeObjectURL(img.src);box.append(img)}
+else if(a.ext==='sb3')box.textContent='Скачай проект и открой в Scratch через «Файл → Загрузить с компьютера».'
+else {box.innerHTML='<p>Запускай только знакомые работы. Для показа нужен автономный HTML.</p><br><button class="go">Запустить в изолированном окне</button>'
+box.querySelector('button').onclick=async()=>{let frame=document.createElement('iframe');frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.title='Проект ученика';frame.srcdoc='<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri \'none\'; form-action \'none\'">'+await a.blob.text();box.replaceChildren(frame)}}
+}
+if(location.pathname.endsWith('index.html')&&location.protocol==='file:'){home()}else{
+login()
+let saved=JSON.parse(sessionStorage.getItem('k27')||'null')
+if(saved&&(!location.hash||location.hash.slice(1)===saved.code)){$('nickname').value=saved.name;$('number').value=saved.group;$('key').value=saved.code}
+}
