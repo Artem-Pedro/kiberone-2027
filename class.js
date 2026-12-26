@@ -6,7 +6,7 @@ const options=localMode?{host:location.hostname,port:8727,path:'/signal',secure:
 function startView(){if(teacher)dashboard();else if(me&&!joining)home();else login()}
 function login(){
 bar.hidden=true;$('roulette').hidden=true
-view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс</h2><button onclick="openClass()">Я преподаватель →</button></div>
+view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс</h2><button onclick="teacherLogin()">Я преподаватель →</button></div>
 <p>Укажи имя или ник без фамилии. Код покажет преподаватель.</p>
 <form onsubmit="join(event)"><label>Имя или ник<input required maxlength="24" id="nickname" autocomplete="off" placeholder="Например, Саша"></label>
 <label>Твоя группа<select required id="number"><option value="">Выбери группу</option>${[1,2,3,4].map(n=>'<option value="'+n+'">'+byGroup(n)+'</option>').join('')}</select></label>
@@ -79,6 +79,32 @@ if(!wire?.open||joining)return showState('Восстанови связь с п�
 $('upload').disabled=true;showState('Отправляем… Дождись подтверждения.')
 wire.send({type:'work',title,ext,data:bytes.buffer})
 clearTimeout(wait);wait=setTimeout(()=>{showState('Подтверждения пока нет. Уточни у преподавателя, дошла ли работа.');if($('upload'))$('upload').disabled=false},60000)
+}
+const teacherLogin=(()=>{
+const verifier='7565cc265b36cba4a57dbbde71cfe9730f1128763ad9a4f10374dee226b3547b'
+const salt=Uint8Array.from('c50c07717ec2385cbe20b7b45c45c5c2'.match(/../g),v=>parseInt(v,16))
+function ask(){
+ if(teacher||joining)return
+ popup('Вход преподавателя','<form id="teacherForm" style="display:grid;text-align:left"><label>Пароль<input id="teacherPassword" type="password" autocomplete="off" required maxlength="128" autofocus></label><div role="alert" class="warn" id="authError"></div><button class="go" type="submit">Войти в кабинет</button></form>')
+ const form=$('teacherForm'),input=$('teacherPassword'),button=form.querySelector('button'),error=$('authError')
+ input.focus()
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  if(button.disabled)return
+  button.disabled=true;error.textContent=''
+  try{
+   const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(input.value),'PBKDF2',false,['deriveBits'])
+   input.value=''
+   const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},material,256)
+   const result=Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('')
+   if(!modal.open||form!==$('teacherForm'))return
+   if(result!==verifier){error.textContent='Неверный пароль. Попробуй ещё раз.';input.focus();return}
+   modal.close()
+   Object.assign(window,{dashboard,invite,renderList,rate,saveScore,downloadWork,preview,localWork,importWork})
+   openClass()
+  }catch{error.textContent='Открой сайт по HTTPS в актуальном браузере.'}
+  finally{button.disabled=false}
+ }
 }
 function openDB(){return new Promise((ok,no)=>{const a=indexedDB.open('lesson-k27',1);a.onupgradeneeded=()=>a.result.createObjectStore('records',{keyPath:'id'});a.onerror=()=>no(a.error);a.onsuccess=()=>{db=a.result;ok()}})}
 function tx(operation){return new Promise((ok,no)=>{let t=db.transaction('records','readwrite'),a=operation(t.objectStore('records'));t.oncomplete=()=>ok(a.result);t.onabort=()=>no(t.error)})}
@@ -159,12 +185,6 @@ else if(a.ext==='sb3')box.textContent='Скачай проект и открой
 else {box.innerHTML='<p>Запускай только знакомые работы. Для показа нужен автономный HTML.</p><br><button class="go">Запустить в изолированном окне</button>'
 box.querySelector('button').onclick=async()=>{let frame=document.createElement('iframe');frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.title='Проект ученика';frame.srcdoc='<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri \'none\'; form-action \'none\'">'+await a.blob.text();box.replaceChildren(frame)}}
 }
-if(location.pathname.endsWith('index.html')&&location.protocol==='file:'){home()}else{
-login()
-let saved=JSON.parse(sessionStorage.getItem('k27')||'null')
-if(saved&&(!location.hash||location.hash.slice(1)===saved.code)){$('nickname').value=saved.name;$('number').value=saved.group;$('key').value=saved.code}
-}
-
 function localWork(){
 popup('Добавить с флешки','<form onsubmit="importWork(event)"><label>Автор<input id="author" required maxlength="24"></label><label>Группа<select required id="localgroup"><option value="">Выбери</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label><label>Файл до 5 МБ<input type="file" id="localfile" required accept=".png,.jpg,.jpeg,.html,.htm,.sb3"></label><button class="go">Добавить</button></form><p id="localerr"></p>')
 }
@@ -176,3 +196,13 @@ let row={id:room+'-'+rand(),name,group,room,joined:Date.now(),date:Date.now(),ti
 try{await tx(s=>s.put(row))}catch{$('localerr').textContent='Ошибка сохранения в браузере.';return}
 archive.push(row);students.set(row.id,row);modal.close();only=false;query='';filter=0;mode='show';dashboard()
 }
+
+return ask
+})()
+window.addEventListener('pageshow',e=>{if(e.persisted&&teacher)location.reload()})
+if(location.pathname.endsWith('index.html')&&location.protocol==='file:'){home()}else{
+login()
+let saved=JSON.parse(sessionStorage.getItem('k27')||'null')
+if(saved&&(!location.hash||location.hash.slice(1)===saved.code)){$('nickname').value=saved.name;$('number').value=saved.group;$('key').value=saved.code}
+}
+

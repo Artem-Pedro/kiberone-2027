@@ -10,6 +10,29 @@ a.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))})
 await a.goto(process.argv[2]||'http://localhost:8727/')
 }
 await t.click('#login button')
+await t.waitForSelector('#teacherPassword')
+await t.fill('#teacherPassword','incorrect-test-value')
+await t.click('#teacherForm button')
+await t.getByText('Неверный пароль.',{exact:false}).waitFor()
+if(await t.locator('.code').count())throw Error('Room opened without password')
+console.log('Invalid password rejected')
+let password=process.env.CLASSROOM_TEST_PASSWORD
+if(!password){
+ // Substitute a one-time test verifier only in the isolated teacher test browser.
+ const crypto=require('node:crypto')
+ password=crypto.randomBytes(20).toString('hex')
+ await t.route('**/class.js*',async route=>{
+  const response=await route.fetch()
+  const src=await response.text()
+  const salt=Buffer.from(src.match(/Uint8Array.from\('([a-f0-9]{32})'/)[1],'hex')
+  const fixture=crypto.pbkdf2Sync(password,salt,600000,32,'sha256').toString('hex')
+  await route.fulfill({response,body:src.replace(/const verifier='[a-f0-9]{64}'/,"const verifier='"+fixture+"'")})
+ })
+ await t.reload()
+ await t.click('#login button')
+}
+await t.fill('#teacherPassword',password)
+await t.click('#teacherForm button')
 await t.getByText('Приём работ открыт',{exact:false}).waitFor()
 console.log('Room open')
 await u.fill('#nickname','Тест')
