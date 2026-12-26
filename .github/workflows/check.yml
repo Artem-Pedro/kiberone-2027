@@ -8,9 +8,9 @@ permissions:
 jobs:
   classroom:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 7
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.55.0
@@ -19,3 +19,17 @@ jobs:
           node server.cjs &
           sleep 2
           node test.cjs
+      - name: Verify the deployed classroom in Chrome
+        if: github.repository == 'Artem-Pedro/kiberone-2027'
+        run: |
+          site="https://artem-pedro.github.io/kiberone-2027/"
+          for attempt in {1..24}; do
+            if curl -fsS --max-time 8 "${site}class.js?v=${GITHUB_SHA}-$attempt" | cmp -s class.js -; then
+              echo "Published JavaScript matches this revision"
+              node test.cjs "${site}?v=${GITHUB_SHA}"
+              exit 0
+            fi
+            sleep 7
+          done
+          echo "Pages did not serve this revision yet"
+          exit 1
