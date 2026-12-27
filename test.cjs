@@ -12,9 +12,19 @@ for(let a of [t,u]){
 a.setDefaultTimeout(18000)
 a.on('pageerror',e=>errors.push(e.message))
 a.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))})
-await a.goto(process.argv[2]||'http://localhost:8727/')
+await a.goto(process.argv[2]||'http://127.0.0.1:8730/')
 }
-await clean(t);await clean(u);await t.click('#login button')
+await clean(t);await clean(u);
+if(process.argv[2]){
+ await t.waitForSelector('#address')
+ await u.fill('#nickname','Тест')
+ await u.selectOption('#number','1')
+ await u.click('#enter')
+ await u.waitForSelector('.tile')
+ assert.deepEqual(errors,[])
+ console.log('PASS GitHub entry and offline access');return
+}
+await t.click('#login button')
 await t.waitForSelector('#teacherPassword')
 await t.fill('#teacherPassword','incorrect-test-value')
 await t.click('#teacherForm button')
@@ -51,7 +61,7 @@ const v=await b.newPage({viewport:{width:1366,height:768}})
 v.setDefaultTimeout(18000)
 v.on('pageerror',e=>errors.push(e.message))
 await t.getByText('Ссылка для учеников').click()
-await v.goto(await t.inputValue('#promptBox'))
+await v.goto((await t.inputValue('#promptBox')).replace(/^http:\/\/[^/]+/,'http://127.0.0.1:8730'))
 await t.keyboard.press('Escape')
 await v.fill('#nickname','Тест2')
 await v.selectOption('#number','1')

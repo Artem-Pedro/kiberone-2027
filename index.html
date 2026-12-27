@@ -7,14 +7,14 @@
 
 #bar{padding:10px 0 16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:16px}#bar b{margin-right:auto}#bar button,.filter button{padding:8px 14px}form{display:flex;align-items:end;gap:15px;flex-wrap:wrap}form label{display:grid;gap:6px;flex:1;min-width:170px}label,summary{font-weight:600}summary{cursor:pointer}form input,form select{min-width:0;width:100%}.filter{margin:18px 0}.active{background:#c7acff;color:#101832}.live{color:#75f5ce}.warn{color:#ffcb90}.people{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:15px}.person{border-radius:18px;background:#1a2645;padding:18px;overflow-wrap:anywhere;min-width:0}.person p{margin:8px 0}.person strong{font-size:23px}.person img{width:100%;height:160px;object-fit:contain;background:#101933;border-radius:12px}#modal.preview{width:min(96vw,1150px)}iframe{width:100%;height:68vh;border:0;background:white;border-radius:12px}.preview img{max-width:100%;max-height:65vh}.code{letter-spacing:3px;color:#75f5ce;font:bold clamp(24px,3vw,40px) monospace}#linkstate:empty{display:none}#linkstate{font-size:16px;margin:12px 0}main{padding-top:18px}#login{margin-top:0}#hero{max-height:325px}@media(max-width:760px){#hero{max-height:none}#login button{width:100%}#logo small{display:none}}@media(min-width:761px){#hero h1{font-size:min(6vw,78px)}}
 .marks{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:20px}.marks button{padding:12px 0;font-size:21px}.marks button:focus-visible{outline:3px solid #ffdb65}</style>
-<header><button id="logo" onclick="startView()"><canvas id="alien" width="36" height="30"></canvas><div>KIBER<span>one</span></div><small>NEW YEAR 2027</small></button>
+<header><button id="logo" onclick="startView()"><canvas id="alien" width="36" height="30"></canvas><div>KIBER<span>one</span></div><small>КЛАСС · LAN</small></button>
 <button id="roulette" aria-label="Рулетка идей" onclick="roll()"><svg viewBox="0 0 24 24" fill="none" stroke="#c6a9ff" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="4" transform="rotate(15 12 12)"/><path stroke-width="3" stroke-linecap="round" d="M9 8h0m3 4h0m3 4h0"/></svg><span>Рулетка идей</span></button>
 
 <button id="fs" title="На весь экран" aria-label="На весь экран" onclick="full()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></header>
 <section id="bar" hidden></section><div id="sky"><canvas id="land"></canvas><canvas id="snow"></canvas><section id="hero"><div class="tag">✦ НОВОГОДНИЙ УРОК • 2027</div><h1>Новогодний<br><span>кодинг</span></h1><p>Создай свой зимний проект!</p></section></div>
 <main><section id="page"></section></main>
 <dialog id="modal"></dialog>
-<script src="peerjs.min.js"></script><script>
+<script>
 const $=id=>document.getElementById(id),colors=['#85f3cf','#c7acff','#ffbf90'],groups=['Младшая','Средняя','Старшая'],ages=['6–9','10–13','14–17']
 const palette={k:'#101832',w:'#fffdf3',b:'#b9d8fa',r:'#ff454e',d:'#bd2447',o:'#ff933d',y:'#ffdb65',p:'#ff96a1',a:'#bc683e',c:'#7d4236',m:'#55eed6',g:'#2c9c97',s:'#526594',v:'#9263e9'}
 function sprite(ctx,rows,x,y,n=1){rows.forEach((row,j)=>[...row].forEach((ch,i)=>{if(palette[ch]){ctx.fillStyle=palette[ch];ctx.fillRect(x+n*i,y+n*j,n,n)}}))}
@@ -116,4 +116,4 @@ items=items.filter(o=>{o.y+=catchMode?2.6:2.6+Math.min(3,frame/400);c.fillText(c
 if(catchMode)c.fillText('🧺',x,256);frame++;$('points').textContent='Очки: '+score+' · '+(catchMode?'Подарки: '+gifts+'/5':'Пропуски: '+miss+'/3')
 if(catchMode?gifts>=5:miss>=3){clearInterval(loop);$('stage').innerHTML='<h2>Игра окончена</h2><p>Твой счёт: '+score+'</p><button onclick="playGame()">Ещё раз</button>'}
 },25)}
-</script><script src="class.js?v=27connect3"></script></html>
+</script><script src="class.js?v=lan8730a"></script></html>

@@ -1,21 +1,47 @@
 'use strict'
 const bar=$('bar'),esc=s=>String(s).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';'),rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join(''),byGroup=n=>'Группа '+n
-let offline=false,teacher=false,me=null,peer,wire,room='',filter=0,mode='list',only=false,query='',state='',db,archive=[],students=new Map(),connections=new Map(),current='',joining=false,wait,previewUrl
-const prefix='kiber27-',localMode=location.protocol==='http:'&&location.port==='8727'
-const options=localMode?{host:location.hostname,port:8727,path:'/signal',secure:false,config:{iceServers:[]}}:{host:'0.peerjs.com',port:443,secure:true,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}}
+let offline=false,teacher=false,me=null,room='',filter=0,mode='list',only=false,query='',state='',db,archive=[],students=new Map(),connections=new Map(),current='',joining=false,wait,previewUrl
+let admin='',links=[],heartbeat
+const portal=location.port!=='8730'
+const localTeacher=portal||['localhost','127.0.0.1'].includes(location.hostname)
+async function api(path,body={}){
+ const res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:teacher?room:me?.code,admin,token:me?.token,...body}),signal:AbortSignal.timeout(20000)})
+ const obj=await res.json();if(!res.ok)throw Error(obj.error||'Нет связи');return obj
+}
 function startView(){if(teacher)dashboard();else if(me&&!joining)home();else login()}
+function goLAN(event){
+ event.preventDefault()
+ let ip=$('address').value.trim().replace(/^http:\/\//,'').split(':')[0].split('/')[0]
+ let n=ip.split('.').map(Number)
+ if(n.length!==4||!n.every(i=>Number.isInteger(i)&&i>=0&&i<=255)||n.join('.')!==ip||!(n[0]===10||n[0]===192&&n[1]===168||n[0]===172&&n[1]>=16&&n[1]<=31||ip==='127.0.0.1')){
+ $('nethelp').textContent='Введи адрес школьного компьютера из строки Students, например 192.168.1.15';return
+ }
+ location.assign('http://'+ip+':8730/')
+}
 function login(){
 bar.hidden=true;$('roulette').hidden=true
-view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс</h2><button onclick="teacherLogin()">Я преподаватель →</button></div>
+view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс</h2><button ${localTeacher?"":"hidden"} onclick="teacherLogin()">Я преподаватель →</button></div>
 <p>Укажи имя или ник без фамилии. Код покажет преподаватель.</p>
 <form onsubmit="join(event)"><label>Имя или ник<input required maxlength="24" id="nickname" autocomplete="off" placeholder="Например, Саша"></label>
 <label>Твоя группа<select required id="number"><option value="">Выбери группу</option>${[1,2,3,4].map(n=>'<option value="'+n+'">'+byGroup(n)+'</option>').join('')}</select></label>
 <label>Код класса<input required id="key" autocomplete="off" maxlength="24" placeholder="XXXX XXXX XXXX" style="text-transform:uppercase"></label><button class="go" id="enter">Войти →</button></form>
 <div id="linkstate" role="status" class="warn"></div><p style="font-size:15px">Имя, номер группы и работу получит преподаватель. Работу могут показать классу. Не добавляй личные данные и фотографии людей.</p><details open><summary>Если связь не работает</summary><p>Заполни имя и группу. Без связи преподаватель не увидит тебя в списке. Передай ему файл на флешке.</p><button onclick="offlineStart()">Открыть задания без связи</button></details></div>`,true)
+if(portal){
+ $('login').insertAdjacentHTML('beforebegin',`<div class="panel" style="margin:0 0 18px"><h2>Подключиться к классу</h2><p id="nethelp">Введи IP-адрес, который покажет преподаватель. На следующей странице укажи имя, группу и код класса.</p>
+ <form onsubmit="goLAN(event)"><label>Адрес компьютера преподавателя<input required id="address" placeholder="Например, 192.168.1.15" autocomplete="off"></label><button class="go">Перейти в класс →</button></form>
+ <details style="margin-top:16px"><summary>Как запустить класс преподавателю</summary><p>На компьютере с Node.js распакуй архив и открой Start.cmd. Перейди в <a style="color:#75f5ce" href="http://127.0.0.1:8730/">кабинет на этом компьютере</a>. Сообщи детям адрес из строки Students и код из кабинета.</p><a style="color:#75f5ce" href="./KIBERone_Class.zip" download>Скачать сервер для Windows</a></details></div>`)
+ $('login').querySelector('h2').textContent='Задания без связи'
+ $('login').querySelector('p').textContent='Если нет подключения, сохрани работу на компьютере и передай преподавателю.'
+ $('login').querySelector('form').onsubmit=e=>{e.preventDefault();offlineStart()}
+ $('key').required=false;$('key').parentElement.hidden=true
+ $('enter').textContent='Открыть задания'
+ $('login').querySelector('details').remove()
+ $('login').querySelector('.row button').textContent='Архив преподавателя'
+}
 $('key').value=location.hash.slice(1).replace(/[^A-Za-z0-9]/g,'').slice(0,12)
 }
 function offlineStart(){
-if(joining){clearTimeout(wait);joining=false;let old=peer;peer=null;old?.destroy()}
+if(joining){clearTimeout(wait);joining=false;}
 let name=$('nickname').value.trim(),group=+$('number').value
 if(!name||!group){$('enter').disabled=false;return showState('Укажи имя и выбери группу.')}
 offline=true;me={name,group};toolbar();$('connected').textContent='Без связи';home()
@@ -27,7 +53,7 @@ bar.innerHTML=teacher?'<b>Кабинет преподавателя</b><button o
 '<b>'+esc(me.name)+' · '+byGroup(me.group)+' <span id="connected" class="live">● В классе</span></b><button onclick="home()">Задания</button><button class="go" onclick="profile()">Моя работа ↑</button><button onclick="leave()">Выйти</button>'
 }
 function leave(){if(teacher&&!confirm('Завершить приём работ? Сохранённые проекты останутся в этом браузере.'))return
-if(peer)peer.destroy();sessionStorage.removeItem('k27');location.replace(location.href.split('#')[0]);location.reload()}
+clearInterval(heartbeat);(portal||offline?Promise.resolve():api(teacher?'close':'leave')).catch(()=>{}).finally(()=>{sessionStorage.removeItem('k27');location.href=location.pathname})}
 function join(e){
 e.preventDefault();if(joining)return
 let name=$('nickname').value.trim(),group=+$('number').value,code=$('key').value.replace(/[\s-]/g,'').toUpperCase()
@@ -35,31 +61,18 @@ if(!name||!group||!/^[A-Z2-9]{12}$/.test(code))return showState('Проверь 
 let old=JSON.parse(sessionStorage.getItem('k27')||'null')
 me={name,group,code,token:old&&old.name===name&&old.group===group&&old.code===code?old.token:rand()+rand()};connect()
 }
-function connect(){
-if(joining)return
-joining=true;let previous=peer;peer=null;previous?.destroy()
-if($('enter'))$('enter').disabled=true
-showState('Подключаемся…')
-let p=peer=new Peer(prefix+'student-'+rand(),options)
-function fail(reason){
-if(peer!==p)return
-clearTimeout(wait);joining=false;peer=null;p.destroy()
-if($('enter')){$('enter').disabled=false;me=null;showState(reason)}
-else {if($('connected'))$('connected').innerHTML='<button onclick="connect()">Нет связи · Подключиться</button>';showState(reason);if($('upload'))$('upload').disabled=false}
-}
-wait=setTimeout(()=>fail('Нет ответа. Проверь код и подключение преподавателя.'),18000)
-p.on('error',()=>fail('Не удалось подключиться. Проверь код, интернет и открыта ли комната.'))
-p.on('open',()=>{
-wire=p.connect(prefix+me.code,{reliable:true})
-wire.on('open',()=>wire.send({type:'hello',...me}))
-wire.on('close',()=>fail('Связь прервалась. Подключись снова.'))
-wire.on('data',d=>{
-if(peer!==p)return
-if(d.type==='reject')return fail(d.msg)
-if(d.type==='welcome'){clearTimeout(wait);joining=false;me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me));let first=!!$('enter');toolbar();if(first)home();else showState('Соединение восстановлено.')}
-if(d.type==='saved'||d.type==='error'){clearTimeout(wait);if(d.type==='saved'){me.work=d.title;sessionStorage.setItem('k27',JSON.stringify(me))}showState(d.msg);if($('upload'))$('upload').disabled=false;if($('saved'))$('saved').textContent=me.work||'Пока ничего'}
-})
-})
+async function connect(){
+ if(joining)return
+ joining=true;$('enter').disabled=true;showState('Подключаемся…')
+ const who=me
+ try{
+ const data=await api('join',{name:me.name,group:me.group})
+ if(me!==who||offline)return
+ me.work=data.title;sessionStorage.setItem('k27',JSON.stringify(me));toolbar();home()
+ heartbeat=setInterval(async()=>{try{let result=await api('ping');$('connected').textContent='● В классе';if(result.received&&result.received===result.version){me.work=result.title;if($('saved'))$('saved').textContent=result.title}}
+ catch{$('connected').textContent='Нет связи с учителем'}},6000)
+ }catch(e){if(!offline)showState(e.message)}
+ finally{joining=false;if($('enter'))$('enter').disabled=false}
 }
 function profile(){
 if(offline){popup('Передача без сети','<p>Сохрани проект как HTML, SB3, PNG или JPG. Передай файл преподавателю на флешке. Назови ему свой ник и номер группы.</p>');return}
@@ -75,10 +88,17 @@ e.preventDefault();let f=$('file').files[0],title=$('project').value.trim(),ext=
 if(!title||!f.size||f.size>5242880)return showState('Проверь название и размер файла (до 5 МБ).')
 let bytes=new Uint8Array(await f.arrayBuffer())
 if(!valid(ext,bytes))return showState('Нужен HTML, PNG, JPG или SB3.')
-if(!wire?.open||joining)return showState('Восстанови связь с преподавателем вверху страницы.')
-$('upload').disabled=true;showState('Отправляем… Дождись подтверждения.')
-wire.send({type:'work',title,ext,data:bytes.buffer})
-clearTimeout(wait);wait=setTimeout(()=>{showState('Подтверждения пока нет. Уточни у преподавателя, дошла ли работа.');if($('upload'))$('upload').disabled=false},60000)
+let btn=$('upload');btn.disabled=true;showState('Передача…')
+try{
+ let raw='';for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384))
+ const {version}=await api('send',{title,ext,data:btoa(raw)})
+ for(let i=0;i<30;i++){
+ await new Promise(resolve=>setTimeout(resolve,1000))
+ let r=await api('ping')
+ if(r.received===version){me.work=title;if($('saved'))$('saved').textContent=title;showState('✓ Работа сохранена у преподавателя!');return}
+ }
+ showState('Пока нет подтверждения. Сохрани файл и уточни у преподавателя.')
+}catch(e){showState('Не удалось передать. '+e.message)}finally{btn.disabled=false}
 }
 const teacherLogin=(()=>{
 const verifier='7565cc265b36cba4a57dbbde71cfe9730f1128763ad9a4f10374dee226b3547b'
@@ -112,65 +132,39 @@ async function openClass(){
 if(teacher||joining)return
 teacher=true;room=rand();current=room;toolbar();showState('Открываю комнату…');dashboard()
 try{await openDB();archive=await tx(s=>s.getAll());dashboard()}catch{showState('Хранилище недоступно. Разреши хранение данных и перезагрузи страницу.');return}
-let retry,attempt=0
-function schedule(p){
- if(peer!==p||retry)return
- showState('Нет связи с классом. Повторяем подключение. Ученики могут выбрать «Открыть задания без связи».')
- retry=setTimeout(()=>{
-  retry=null
-  if(peer!==p)return
-  if(p.destroyed)start()
-  else if(p.disconnected){
-   try{p.reconnect()}catch{schedule(p)}
-  }
- },Math.min(15000,2500*++attempt))
+try{
+ if(portal){
+ showState('Архив GitHub. Для приёма новых работ запусти Start.cmd и войди через http://127.0.0.1:8730/')
+ dashboard();return
 }
-function start(){
- let p=peer=new Peer(prefix+room,options)
- p.on('open',()=>{
-  if(p!==peer)return
-  clearTimeout(retry);retry=null;attempt=0
-  showState('Приём работ открыт. Оставь эту вкладку открытой.')
- })
- p.on('connection',accept)
- p.on('disconnected',()=>schedule(p))
- p.on('error',e=>{
-  if(e.type==='unavailable-id'){showState('Код занятия занят. Открой новую вкладку преподавателя.');return}
-  if(['network','socket-error','socket-closed','server-error'].includes(e.type))schedule(p)
-  else if(!p.open)showState('Ошибка подключения. Открой сайт в Chrome или Edge. Для заданий доступен вход без связи.')
- })
+ let res=await api('open');admin=res.admin;links=res.links;showState('Приём работ открыт. Адрес для учеников: '+links.join(' или '));dashboard()
+}catch{showState('Открой http://127.0.0.1:8730 на компьютере преподавателя.');return}
+ let last=''
+ async function refresh(){
+ try{
+ const list=await api('list')
+ for(const d of list){
+ let a=students.get(d.id)
+ if(!a){a={...d,version:0,room};students.set(d.id,a)}
+ if(d.online)connections.set(d.id,true);else connections.delete(d.id)
+ if(d.version&&a.version!==d.version){
+ const f=await api('get',{id:d.id})
+ let bytes=Uint8Array.from(atob(f.data),ch=>ch.charCodeAt(0))
+ if(!valid(f.ext,bytes))continue
+ let updated={...a,title:f.title,ext:f.ext,version:f.version,date:Date.now(),score:0,blob:new Blob([bytes],{type:f.ext==='png'?'image/png':['jpg','jpeg'].includes(f.ext)?'image/jpeg':'application/octet-stream'})}
+ await tx(s=>s.put(updated));Object.assign(a,updated);archive=archive.filter(x=>x.id!==a.id);archive.push(a)
+ }
+ if(a.version&&a.ack!==a.version){await api('ack',{id:a.id,version:a.version});a.ack=a.version}
+ }
+ let snapshot=JSON.stringify(list);if(snapshot!==last){last=snapshot;renderList()}
+ showState('Приём работ открыт. Адрес для учеников: '+(links.join(' или ')||'Подключись к локальной сети'))
+ }catch(e){showState('Проверь окно сервера и свободное место. '+e.message)}
+ setTimeout(refresh,1200)
+ }
+ refresh()
 }
-start()
-}
-function accept(c){
-let row,busy=false
-let timeout=setTimeout(()=>{if(!row)c.close()},20000)
-c.on('close',()=>{clearTimeout(timeout);if(row&&connections.get(row.id)===c){connections.delete(row.id);renderList()}})
-c.on('error',()=>c.close())
-c.on('data',async d=>{
-if(!d||typeof d!=='object')return
-if(!row&&d.type==='hello'){
-if(d.code!==room||typeof d.name!=='string'||!d.name.trim()||d.name.length>24||![1,2,3,4].includes(d.group)||typeof d.token!=='string'||!/^[A-Z2-9]{24}$/.test(d.token))return c.close()
-let key=room+'-'+d.token,existing=students.get(key)
-if(!existing&&[...students.values()].some(a=>a.name.toLowerCase()===d.name.trim().toLowerCase()&&a.group===d.group))return c.send({type:'reject',msg:'Такое имя уже есть в группе. Добавь к имени цифру.'})
-row=existing||{id:key,name:d.name.trim(),group:d.group,room,joined:Date.now()}
-let old=connections.get(key);connections.set(key,c);if(old&&old!==c)old.close()
-students.set(key,row);c.send({type:'welcome',title:row.title});renderList();return
-}
-if(!row||connections.get(row.id)!==c||d.type!=='work'||busy)return
-const error=msg=>c.send({type:'error',msg})
-let bytes=d.data instanceof ArrayBuffer?new Uint8Array(d.data):d.data
-if(typeof d.title!=='string'||!d.title.trim()||d.title.length>60||!valid(d.ext,bytes))return error('Проверь формат и размер файла.')
-busy=true
-try{let updated={...row,title:d.title.trim(),ext:d.ext,blob:new Blob([bytes],{type:d.ext==='png'?'image/png':['jpg','jpeg'].includes(d.ext)?'image/jpeg':'application/octet-stream'}),date:Date.now(),score:0}
-await tx(s=>s.put(updated));Object.assign(row,updated);archive=archive.filter(a=>a.id!==row.id);archive.push(row);renderList()
-if(c.open)c.send({type:'saved',title:row.title,msg:'✓ Работа сохранена у преподавателя!'})}
-catch{error('Не удалось сохранить. Попроси преподавателя проверить свободное место.')}finally{busy=false}
-})
-}
-
 function dashboard(){
-view(`<div class="row"><h2>Мой класс</h2><button onclick="localWork()">Добавить с флешки</button><button onclick="invite()">Ссылка для учеников</button><span class="code">${room.match(/.{4}/g).join(' ')}</span></div>
+view(`<div class="row"><h2>Мой класс</h2><button onclick="localWork()">Добавить с флешки</button><button ${portal?"hidden":""} onclick="invite()">Ссылка для учеников</button><span ${portal?"hidden":""} class="code">${room.match(/.{4}/g).join(' ')}</span></div>
 <div class="live" id="linkstate" role="status">${esc(state)}</div>
 <div class="row filter">${[['list','Участники'],['show','Выставка'],['archive','Архив работ']].map(([key,title])=>'<button class="'+(mode===key?'active':'')+'" onclick="mode=\''+key+'\';only=false;dashboard()">'+title+'</button>').join('')}</div>
 <div class="row filter">${[0,1,2,3,4].map(n=>'<button class="'+(filter===n?'go':'')+'" onclick="filter='+n+';dashboard()">'+(n?byGroup(n):'Все группы')+'</button>').join('')}
@@ -180,7 +174,7 @@ ${mode!=='archive'?'<label><input type="checkbox" '+(only?'checked':'')+' onchan
 <p style="margin-top:20px">Работы хранятся только в этом браузере на этом компьютере. Скачай нужные файлы до очистки данных. Новый вход преподавателя создаёт отдельную комнату.</p>`)
 renderList()
 }
-async function invite(){let url=location.href.split('#')[0]+'#'+room
+async function invite(){let url=(links[0]||location.origin)+'/#'+room
 popup('Вход для учеников','<p>Покажи код или передай ссылку только своей группе.</p><div class="code">'+room.match(/.{4}/g).join(' ')+'</div><textarea id="promptBox" readonly></textarea><button id="copy" class="go" onclick="copyText()">Скопировать ссылку с кодом</button>');$('promptBox').value=url}
 let urls=[]
 function renderList(){
@@ -235,4 +229,5 @@ login()
 let saved=JSON.parse(sessionStorage.getItem('k27')||'null')
 if(saved&&(!location.hash||location.hash.slice(1)===saved.code)){$('nickname').value=saved.name;$('number').value=saved.group;$('key').value=saved.code}
 }
+
 
