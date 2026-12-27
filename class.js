@@ -11,13 +11,13 @@ view(`<div class="panel" id="login"><div class="row"><h2>Вход в класс<
 <form onsubmit="join(event)"><label>Имя или ник<input required maxlength="24" id="nickname" autocomplete="off" placeholder="Например, Саша"></label>
 <label>Твоя группа<select required id="number"><option value="">Выбери группу</option>${[1,2,3,4].map(n=>'<option value="'+n+'">'+byGroup(n)+'</option>').join('')}</select></label>
 <label>Код класса<input required id="key" autocomplete="off" maxlength="24" placeholder="XXXX XXXX XXXX" style="text-transform:uppercase"></label><button class="go" id="enter">Войти →</button></form>
-<div id="linkstate" role="status" class="warn"></div><p style="font-size:15px">Имя, номер группы и работу получит преподаватель. Работу могут показать классу. Не добавляй личные данные и фотографии людей.</p><details><summary>Если связь не работает</summary><p>Заполни имя и группу. Без связи преподаватель не увидит тебя в списке. Передай ему файл на флешке.</p><button onclick="offlineStart()">Открыть задания без связи</button></details></div>`,true)
+<div id="linkstate" role="status" class="warn"></div><p style="font-size:15px">Имя, номер группы и работу получит преподаватель. Работу могут показать классу. Не добавляй личные данные и фотографии людей.</p><details open><summary>Если связь не работает</summary><p>Заполни имя и группу. Без связи преподаватель не увидит тебя в списке. Передай ему файл на флешке.</p><button onclick="offlineStart()">Открыть задания без связи</button></details></div>`,true)
 $('key').value=location.hash.slice(1).replace(/[^A-Za-z0-9]/g,'').slice(0,12)
 }
 function offlineStart(){
-if(joining)return showState('Дождись завершения подключения.')
+if(joining){clearTimeout(wait);joining=false;let old=peer;peer=null;old?.destroy()}
 let name=$('nickname').value.trim(),group=+$('number').value
-if(!name||!group)return showState('Укажи имя и выбери группу.')
+if(!name||!group){$('enter').disabled=false;return showState('Укажи имя и выбери группу.')}
 offline=true;me={name,group};toolbar();$('connected').textContent='Без связи';home()
 }
 function showState(s){state=s;if($('linkstate'))$('linkstate').textContent=s}
@@ -112,11 +112,35 @@ async function openClass(){
 if(teacher||joining)return
 teacher=true;room=rand();current=room;toolbar();showState('Открываю комнату…');dashboard()
 try{await openDB();archive=await tx(s=>s.getAll());dashboard()}catch{showState('Хранилище недоступно. Разреши хранение данных и перезагрузи страницу.');return}
-let p=peer=new Peer(prefix+room,options)
-p.on('open',()=>{showState('Приём работ открыт. Оставь эту вкладку открытой.');dashboard()})
-p.on('connection',accept)
-p.on('disconnected',()=>{showState('Сервер связи недоступен. Пробуем подключиться снова.');setTimeout(()=>{if(!p.destroyed&&p.disconnected)p.reconnect()},4000)})
-p.on('error',()=>showState('Ошибка связи. Проверь интернет или запусти локальную версию. Архив доступен ниже.'))
+let retry,attempt=0
+function schedule(p){
+ if(peer!==p||retry)return
+ showState('Нет связи с классом. Повторяем подключение. Ученики могут выбрать «Открыть задания без связи».')
+ retry=setTimeout(()=>{
+  retry=null
+  if(peer!==p)return
+  if(p.destroyed)start()
+  else if(p.disconnected){
+   try{p.reconnect()}catch{schedule(p)}
+  }
+ },Math.min(15000,2500*++attempt))
+}
+function start(){
+ let p=peer=new Peer(prefix+room,options)
+ p.on('open',()=>{
+  if(p!==peer)return
+  clearTimeout(retry);retry=null;attempt=0
+  showState('Приём работ открыт. Оставь эту вкладку открытой.')
+ })
+ p.on('connection',accept)
+ p.on('disconnected',()=>schedule(p))
+ p.on('error',e=>{
+  if(e.type==='unavailable-id'){showState('Код занятия занят. Открой новую вкладку преподавателя.');return}
+  if(['network','socket-error','socket-closed','server-error'].includes(e.type))schedule(p)
+  else if(!p.open)showState('Ошибка подключения. Открой сайт в Chrome или Edge. Для заданий доступен вход без связи.')
+ })
+}
+start()
 }
 function accept(c){
 let row,busy=false

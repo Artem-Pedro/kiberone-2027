@@ -116,4 +116,4 @@ items=items.filter(o=>{o.y+=catchMode?2.6:2.6+Math.min(3,frame/400);c.fillText(c
 if(catchMode)c.fillText('🧺',x,256);frame++;$('points').textContent='Очки: '+score+' · '+(catchMode?'Подарки: '+gifts+'/5':'Пропуски: '+miss+'/3')
 if(catchMode?gifts>=5:miss>=3){clearInterval(loop);$('stage').innerHTML='<h2>Игра окончена</h2><p>Твой счёт: '+score+'</p><button onclick="playGame()">Ещё раз</button>'}
 },25)}
-</script><script src="class.js?v=27scores2"></script></html>
+</script><script src="class.js?v=27connect3"></script></html>
